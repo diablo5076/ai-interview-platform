@@ -8,6 +8,9 @@ import { auth, type AuthRequest } from "../middleware/auth.js";
 
 const router = Router();
 
+const frontendUrl =
+  process.env.FRONTEND_URL || "http://localhost:3000";
+
 const createToken = (userId: string) => {
   const jwtSecret = process.env.JWT_SECRET;
 
@@ -152,13 +155,13 @@ router.get("/google/callback", (req, res, next) => {
         console.error("Google callback error:", error);
 
         return res.redirect(
-          "http://localhost:3000/login?error=google_auth_failed"
+          `${frontendUrl}/login?error=google_auth_failed`
         );
       }
 
       if (!user) {
         return res.redirect(
-          "http://localhost:3000/login?error=google_auth_failed"
+          `${frontendUrl}/login?error=google_auth_failed`
         );
       }
 
@@ -167,7 +170,7 @@ router.get("/google/callback", (req, res, next) => {
         const token = createToken(authenticatedUser.id);
 
         return res.redirect(
-          `http://localhost:3000/auth/google/callback?token=${encodeURIComponent(
+          `${frontendUrl}/auth/google/callback?token=${encodeURIComponent(
             token
           )}`
         );
@@ -178,7 +181,7 @@ router.get("/google/callback", (req, res, next) => {
         );
 
         return res.redirect(
-          "http://localhost:3000/login?error=authentication_failed"
+          `${frontendUrl}/login?error=authentication_failed`
         );
       }
     }
