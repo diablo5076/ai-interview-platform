@@ -43,7 +43,12 @@ export default function ResumePage() {
       return;
     }
 
-    if (selectedFile.type !== "application/pdf") {
+    const isPdf =
+      selectedFile.type === "application/pdf" ||
+      selectedFile.type === "application/x-pdf" ||
+      selectedFile.name.toLowerCase().endsWith(".pdf");
+
+    if (!isPdf) {
       toast.error("Please select a PDF file.");
       e.target.value = "";
       setFile(null);

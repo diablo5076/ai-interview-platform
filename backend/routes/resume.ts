@@ -5,9 +5,30 @@ import { PDFParse } from "pdf-parse";
 import { prisma } from "../lib/prisma.js";
 import { auth, type AuthRequest } from "../middleware/auth.js";
 import { upload } from "../middleware/upload.js";
-import { groq } from "../ai/groq.js";
+import { getGroqClient } from "../ai/groq.js";
 
 const router = Router();
+
+function parseJsonResponse(raw: string): unknown {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+
+    throw new Error("Invalid JSON returned by AI");
+  }
+}
 
 router.post(
   "/upload",
@@ -33,11 +54,14 @@ router.post(
         data: pdfBuffer,
       });
 
-      const pdfData = await parser.getText();
+      let extractedText = "";
 
-      await parser.destroy();
-
-      const extractedText = pdfData.text;
+      try {
+        const pdfData = await parser.getText();
+        extractedText = pdfData.text;
+      } finally {
+        await parser.destroy();
+      }
 
       if (!extractedText.trim()) {
         return res.status(400).json({
@@ -87,16 +111,18 @@ Return in this format:
 }
 `;
 
-      const completion =
-        await groq.chat.completions.create({
-          model: "openai/gpt-oss-120b",
-          messages: [
-            {
-              role: "user",
-              content: prompt,
-            },
-          ],
-        });
+      const groq = getGroqClient();
+
+      const completion = await groq.chat.completions.create({
+        model: "openai/gpt-oss-120b",
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "user",
+            content: prompt,
+          },
+        ],
+      });
 
       const response =
         completion.choices[0]?.message.content;
@@ -107,15 +133,10 @@ Return in this format:
         });
       }
 
-      const cleaned = response
-        .replace(/```json/g, "")
-        .replace(/```/g, "")
-        .trim();
-
       let parsed: unknown;
 
       try {
-        parsed = JSON.parse(cleaned);
+        parsed = parseJsonResponse(response);
       } catch {
         return res.status(500).json({
           message: "Invalid JSON returned by AI",
@@ -142,9 +163,14 @@ Return in this format:
         suggestions: unknown;
       };
 
+      const rawScore =
+        typeof analysis.atsScore === "string"
+          ? Number(analysis.atsScore)
+          : analysis.atsScore;
+
       if (
-        typeof analysis.atsScore !== "number" ||
-        !Number.isFinite(analysis.atsScore) ||
+        typeof rawScore !== "number" ||
+        !Number.isFinite(rawScore) ||
         !Array.isArray(analysis.strengths) ||
         !Array.isArray(analysis.weaknesses) ||
         !Array.isArray(analysis.suggestions) ||
@@ -165,7 +191,7 @@ Return in this format:
 
       const atsScore = Math.max(
         0,
-        Math.min(100, Math.round(analysis.atsScore))
+        Math.min(100, Math.round(rawScore))
       );
 
       const strengths = analysis.strengths.map(

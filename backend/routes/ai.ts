@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
-import { groq } from "../ai/groq.js";
+import { getGroqClient } from "../ai/groq.js";
 import { prisma } from "../lib/prisma.js";
 import { auth, type AuthRequest } from "../middleware/auth.js";
 
@@ -199,11 +199,25 @@ function normalizeGeneratedQuestion(
   };
 }
 
-function cleanJsonResponse(response: string): string {
-  return response
-    .replace(/```json/g, "")
-    .replace(/```/g, "")
+function parseJsonResponse(response: string): unknown {
+  const cleaned = response
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
     .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+
+    throw new Error("Invalid JSON returned by AI");
+  }
 }
 
 function normalizeScore(value: number): number {
@@ -470,8 +484,11 @@ Return exactly this structure:
 The array MUST contain exactly ${questionCount} questions.
 `;
 
+    const groq = getGroqClient();
+
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
+      response_format: { type: "json_object" },
       messages: [
         {
           role: "user",
@@ -488,12 +505,10 @@ The array MUST contain exactly ${questionCount} questions.
       });
     }
 
-    const cleaned = cleanJsonResponse(response);
-
     let parsed: unknown;
 
     try {
-      parsed = JSON.parse(cleaned);
+      parsed = parseJsonResponse(response);
     } catch {
       return res.status(500).json({
         message: "Invalid JSON returned by AI",
@@ -551,7 +566,8 @@ The array MUST contain exactly ${questionCount} questions.
         question: question.question,
         language: question.language,
         starterCode: question.starterCode,
-        testCases: question.testCases === null
+        testCases:
+          question.testCases === null
             ? Prisma.JsonNull
             : question.testCases,
         interviewId: interview.id,
@@ -577,7 +593,10 @@ The array MUST contain exactly ${questionCount} questions.
     console.error("Question generation failed:", error);
 
     return res.status(500).json({
-      message: "Question generation failed",
+      message:
+        error instanceof Error
+          ? error.message
+          : "Question generation failed",
     });
   }
 });
@@ -706,8 +725,11 @@ Evaluation Rules:
 - The ideal answer should demonstrate the key points a strong candidate should cover.
 `;
 
+    const groq = getGroqClient();
+
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
+      response_format: { type: "json_object" },
       messages: [
         {
           role: "user",
@@ -724,12 +746,10 @@ Evaluation Rules:
       });
     }
 
-    const cleaned = cleanJsonResponse(response);
-
     let parsed: unknown;
 
     try {
-      parsed = JSON.parse(cleaned);
+      parsed = parseJsonResponse(response);
     } catch {
       return res.status(500).json({
         message: "Invalid JSON returned by AI",
@@ -817,7 +837,8 @@ Evaluation Rules:
     console.error("Evaluation failed:", error);
 
     return res.status(500).json({
-      message: "Evaluation failed",
+      message:
+        error instanceof Error ? error.message : "Evaluation failed",
     });
   }
 });

@@ -8,6 +8,10 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+  if (config.data instanceof FormData) {
+    config.headers.setContentType("multipart/form-data");
+  }
+
   if (typeof window !== "undefined") {
     const token = localStorage.getItem("token");
 

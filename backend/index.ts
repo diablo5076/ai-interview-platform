@@ -1,4 +1,9 @@
-import express from "express";
+import "dotenv/config";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import { prisma } from "./lib/prisma.js";
 import authRouter from "./routes/auth.js";
 import { auth, type AuthRequest } from "./middleware/auth.js";
@@ -47,6 +52,22 @@ app.get("/profile", auth, async (req: AuthRequest, res) => {
     userId: req.userId,
   });
 });
+
+app.use(
+  (
+    err: unknown,
+    _req: Request,
+    res: Response,
+    _next: NextFunction
+  ) => {
+    console.error("Unhandled error:", err);
+
+    const message =
+      err instanceof Error ? err.message : "Internal server error";
+
+    res.status(400).json({ message });
+  }
+);
 
 async function startServer() {
   try {
